@@ -31,7 +31,7 @@ STUB
 printf '#!/bin/bash\nprintf "archive bytes for %%s" "${@: -1}"\n' > "$work/bin/curl"
 chmod +x "$work/bin/gh" "$work/bin/curl"
 
-old=$(printf '1%.0s' {1..64}); zc=$(printf '0%.0s' {1..40})
+rsum=$(printf '2%.0s' {1..64}); old=$(printf '1%.0s' {1..64}); zc=$(printf '0%.0s' {1..40})
 mk() { # name repo version sha
   cat > "$work/Formula/$1.rb" <<RB
 # updater: $2
@@ -48,7 +48,6 @@ mk same o/same 0.5.0 "$old"
 mk older o/older 0.5.0 "$old"
 mk none o/none 0.5.0 "$old"
 # A formula with Python resources: only the release's own checksum is bumped.
-rsum=$(printf '2%.0s' {1..64})
 cat > "$work/Formula/res.rb" <<RB
 # updater: o/res
 class X < Formula
@@ -57,7 +56,7 @@ class X < Formula
   COMMIT = "$zc".freeze
 
   resource "dep" do
-    url "https://files.pythonhosted.org/packages/dep-1.0.tar.gz"
+    url "https://github.com/o/dep/archive/refs/tags/v1.0.tar.gz"
     sha256 "$rsum"
   end
 end
@@ -75,6 +74,11 @@ class X < Formula
   sha256 "$(printf '0%.0s' {1..64})" # placeholder from the template
   COMMIT = "$zc".freeze
   def install; system "new-install"; end
+
+  resource "dep" do
+    url "https://github.com/o/dep/archive/refs/tags/v1.0.tar.gz"
+    sha256 "$rsum" # resource note
+  end
 end
 RB
 export TPL="$work/template.rb"
@@ -109,6 +113,7 @@ grep -q 'COMMIT = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"' "$work/Formula/new
 ! grep -q 'revision' "$work/Formula/new.rb" || fail "new: revision not removed on a new release"
 # Resource checksums belong to their packages; the release's checksum must not leak into them.
 grep -q "sha256 \"$rsum\"" "$work/Formula/res.rb" || fail "res: resource checksum overwritten"
+grep -q 'tags/v1.0.tar.gz' "$work/Formula/res.rb" || fail "res: resource url bumped to the release tag"
 grep -q "^  sha256 \"$(printf 'archive bytes for https://github.com/o/res/archive/refs/tags/v0.6.0.tar.gz' | shasum -a 256 | cut -d' ' -f1)\"" "$work/Formula/res.rb" || fail "res: release checksum not bumped"
 for f in same older none manual; do
   cmp -s "$work/Formula/$f.rb" "$work/before/$f.rb" || fail "$f: changed but should not"
@@ -127,12 +132,17 @@ grep -q "sha256 \"$(printf 'archive bytes for https://github.com/o/tpl/archive/r
 grep -q 'COMMIT = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"' "$f" || fail "tpl: commit not stamped"
 ! grep -q 'placeholder from the template' "$f" || fail "tpl: the template's placeholder comment leaked"
 ! grep -q revision "$f" || fail "tpl: revision kept on a new release"
+grep -q "^    sha256 \"$rsum\" # resource note" "$f" || fail "tpl: resource checksum or its comment changed"
+grep -q '^    url ".*/o/dep/archive/refs/tags/v1.0.tar.gz"' "$f" || fail "tpl: resource url bumped to the release tag"
 # Same release: body repaired, checksum kept, revision kept.
 f="$work/Formula/tplsame.rb"
 grep -q 'new-install' "$f" || fail "tplsame: drift not repaired"
 grep -q "sha256 \"$old\"" "$f" || fail "tplsame: checksum changed on the same release"
 grep -q 'tags/v0.5.0.tar.gz' "$f" || fail "tplsame: url changed"
 grep -q 'revision 1' "$f" || fail "tplsame: revision dropped on the same release"
+[ "$(grep -c 'revision 1' "$f")" = 1 ] || fail "tplsame: revision inserted after the resource checksum too"
+grep -q "^    sha256 \"$rsum\" # resource note" "$f" || fail "tplsame: resource checksum or its comment changed"
+grep -q '^    url ".*/o/dep/archive/refs/tags/v1.0.tar.gz"' "$f" || fail "tplsame: resource url bumped to the release tag"
 # A template that cannot be read fails the run and leaves the formula as it was.
 cp "$work/tplgone.before" "$work/Formula/tplgone.rb"
 if PATH="$work/bin:$PATH" "$here/update-formulas.sh" "$work/Formula/tplgone.rb" >/dev/null 2>&1; then fail "unreadable template treated as success"; fi

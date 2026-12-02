@@ -7,6 +7,7 @@ class Pill < Formula
   url "https://github.com/marcellovictorino/pill/archive/refs/tags/v0.6.0.tar.gz"
   sha256 "a5971d9347d65859e5f06cb3a7a0ff6e227032832d074497907e5689bee1a256" # checksum: set by the updater
   license "MIT"
+  revision 1
   head "https://github.com/marcellovictorino/pill.git", branch: "main"
 
   # The tag's commit. A source archive has no Git data, so it is stamped in.
@@ -42,9 +43,6 @@ class Pill < Formula
     # Homebrew's numpy is reused, so the venv only holds the pure-Python parts.
     venv = virtualenv_create(libexec, "python3.14")
     venv.pip_install resources
-    site_packages = Language::Python.site_packages("python3.14")
-    numpy_site = formula_opt_prefix("numpy")/site_packages
-    (libexec/site_packages/"homebrew-numpy.pth").write "#{numpy_site}\n"
   end
 
   test do
