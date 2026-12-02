@@ -74,13 +74,13 @@ for formula in "$@"; do
 
   sed -i.bak \
     -e "s|^\( *url \".*/archive/refs/tags/\)v.*\.tar\.gz\"|\1$tag.tar.gz\"|" \
-    -e "s|^\( *sha256 \)\"[0-9a-f]\{64\}\"|\1\"$sum\"|" \
+    -e "s|^\( \{0,2\}sha256 \)\"[0-9a-f]\{64\}\"|\1\"$sum\"|" \
     -e "s|^\( *COMMIT = \)\"[0-9a-f]\{40\}\"|\1\"$commit\"|" \
     "$formula"
   rm -f "$formula.bak"
   if [ "$latest" = "$current" ] && [ -n "${revision:-}" ]; then
     # The tap's revision belongs to this release, not to the template: put it back after the checksum.
-    sed -i.bak "/^ *sha256 /a\\
+    sed -i.bak "/^ \{0,2\}sha256 /a\\
 $revision
 " "$formula"; rm -f "$formula.bak"
   fi

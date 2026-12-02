@@ -18,6 +18,8 @@ case "$*" in
   "release view --repo o/tpl "*)   echo v0.6.0 ;;
   "release view --repo o/tplsame "*) echo v0.5.0 ;;
   "release view --repo o/tplgone "*) echo v0.6.0 ;;
+  "release view --repo o/res "*)   echo v0.6.0 ;;
+  "api repos/o/res/commits/v0.6.0 "*)  echo dddddddddddddddddddddddddddddddddddddddd ;;
   "api repos/o/tpl/commits/v0.6.0 "*) echo bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb ;;
   "api repos/o/tplgone/commits/v0.6.0 "*) echo cccccccccccccccccccccccccccccccccccccccc ;;
   "api repos/o/tpl/contents/Formula/x.rb?ref=v0.6.0 "*) cat "$TPL" ;;
@@ -45,6 +47,21 @@ mk new o/new 0.5.0 "$old"
 mk same o/same 0.5.0 "$old"
 mk older o/older 0.5.0 "$old"
 mk none o/none 0.5.0 "$old"
+# A formula with Python resources: only the release's own checksum is bumped.
+rsum=$(printf '2%.0s' {1..64})
+cat > "$work/Formula/res.rb" <<RB
+# updater: o/res
+class X < Formula
+  url "https://github.com/o/res/archive/refs/tags/v0.5.0.tar.gz"
+  sha256 "$old"
+  COMMIT = "$zc".freeze
+
+  resource "dep" do
+    url "https://files.pythonhosted.org/packages/dep-1.0.tar.gz"
+    sha256 "$rsum"
+  end
+end
+RB
 cat > "$work/Formula/manual.rb" <<RB
 class Manual < Formula
   url "https://github.com/o/new/archive/refs/tags/v0.1.0.tar.gz"
@@ -90,6 +107,9 @@ grep -q "sha256 \"$want\"" "$work/Formula/new.rb" || fail "new: checksum not rec
 grep -q 'COMMIT = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"' "$work/Formula/new.rb" || fail "new: commit not stamped"
 # A revision marks a formula change on the same release; a new release resets it.
 ! grep -q 'revision' "$work/Formula/new.rb" || fail "new: revision not removed on a new release"
+# Resource checksums belong to their packages; the release's checksum must not leak into them.
+grep -q "sha256 \"$rsum\"" "$work/Formula/res.rb" || fail "res: resource checksum overwritten"
+grep -q "^  sha256 \"$(printf 'archive bytes for https://github.com/o/res/archive/refs/tags/v0.6.0.tar.gz' | shasum -a 256 | cut -d' ' -f1)\"" "$work/Formula/res.rb" || fail "res: release checksum not bumped"
 for f in same older none manual; do
   cmp -s "$work/Formula/$f.rb" "$work/before/$f.rb" || fail "$f: changed but should not"
 done
