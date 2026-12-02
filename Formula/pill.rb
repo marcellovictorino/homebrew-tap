@@ -19,8 +19,10 @@ class Pill < Formula
   depends_on "pi-coding-agent"
   depends_on "python@3.14"
 
-  # gguf-radar scans model files for hidden attacks. pill uses this copy first,
-  # then falls back to one on PATH. Bump the version with each pill release.
+  # gguf-radar scans model files for hidden attacks. It is installed in libexec
+  # and not linked. The first pill release that scans models uses this copy
+  # first, then one on PATH; this formula still builds 0.6.0, which does not call
+  # it. Bump the pin with each pill release.
   resource "gguf-radar" do
     url "https://files.pythonhosted.org/packages/ea/5b/14992f0dc22aa3b4cec380b999de6b8c253d488104fe08377a6e45f00931/gguf_radar-0.1.7.tar.gz"
     sha256 "33d699b5ea59b7f2f697fcbb25dd3bf1e0eac573c71023b4f6e71cfa68592942"
@@ -40,7 +42,8 @@ class Pill < Formula
     ldflags = "-X github.com/marcellovictorino/pill/internal/version.buildCommit=#{COMMIT}"
     system "go", "build", *std_go_args(ldflags:)
 
-    # Homebrew's numpy is reused, so the venv only holds the pure-Python parts.
+    # numpy comes from Homebrew (the helper adds it to the venv's path); the venv
+    # holds gguf-radar, jinja2 and markupsafe, which is built from its source archive.
     venv = virtualenv_create(libexec, "python3.14")
     venv.pip_install resources
   end
