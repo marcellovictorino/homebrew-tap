@@ -34,7 +34,8 @@ for formula in "$@"; do
   case $tag in v[0-9]*) ;; *) echo "skip $formula: unexpected tag $tag"; continue ;; esac
   latest=${tag#v}
 
-  current=$(sed -n 's|^ *url ".*/archive/refs/tags/v\(.*\)\.tar\.gz"$|\1|p' "$formula" | head -n1)
+  # Only top-level url and sha256 lines (up to two spaces) belong to the release; resource blocks nest deeper.
+  current=$(sed -n 's|^ \{0,2\}url ".*/archive/refs/tags/v\(.*\)\.tar\.gz"$|\1|p' "$formula" | head -n1)
   [ -n "$current" ] || { echo "skip $formula: no tag archive url"; continue; }
 
   revision=
@@ -48,7 +49,7 @@ for formula in "$@"; do
 
   if [ "$latest" = "$current" ]; then
     # Same release: keep the checksum and commit the formula already has.
-    sum=$(sed -n 's|^ *sha256 "\([0-9a-f]\{64\}\)".*|\1|p' "$formula" | head -n1)
+    sum=$(sed -n 's|^ \{0,2\}sha256 "\([0-9a-f]\{64\}\)".*|\1|p' "$formula" | head -n1)
     commit=$(sed -n 's|^ *COMMIT = "\([0-9a-f]\{40\}\)".*|\1|p' "$formula" | head -n1)
   else
     archive="https://github.com/$repo/archive/refs/tags/$tag.tar.gz"
@@ -62,25 +63,25 @@ for formula in "$@"; do
     body=$(mktemp)
     revision=$(grep -E '^ *revision [0-9]+$' "$formula" | head -n1 || true)
     if ! gh api "repos/$repo/contents/$template?ref=$tag" -H "Accept: application/vnd.github.raw" >"$body" 2>"$err" \
-       || ! grep -q '^class ' "$body" || ! grep -q '^ *url "' "$body"; then
+       || ! grep -q '^class ' "$body" || ! grep -q '^ \{0,2\}url "' "$body"; then
       echo "error: cannot read a formula template $template of $repo at $tag: $(cat "$err")" >&2
       rm -f "$body"; exit 1
     fi
     { grep -E '^# (updater|template): ' "$formula"; grep -Ev '^# (updater|template): ' "$body"; } > "$formula.new"
     mv "$formula.new" "$formula"; rm -f "$body"
     # A comment on the template's checksum line says it is a placeholder; the tap's line is real.
-    sed -i.bak 's|^\( *sha256 "[0-9a-f]\{64\}"\) *#.*|\1|' "$formula"; rm -f "$formula.bak"
+    sed -i.bak 's|^\( \{0,2\}sha256 "[0-9a-f]\{64\}"\) *#.*|\1|' "$formula"; rm -f "$formula.bak"
   fi
 
   sed -i.bak \
-    -e "s|^\( *url \".*/archive/refs/tags/\)v.*\.tar\.gz\"|\1$tag.tar.gz\"|" \
-    -e "s|^\( *sha256 \)\"[0-9a-f]\{64\}\"|\1\"$sum\"|" \
+    -e "s|^\( \{0,2\}url \".*/archive/refs/tags/\)v.*\.tar\.gz\"|\1$tag.tar.gz\"|" \
+    -e "s|^\( \{0,2\}sha256 \)\"[0-9a-f]\{64\}\"|\1\"$sum\"|" \
     -e "s|^\( *COMMIT = \)\"[0-9a-f]\{40\}\"|\1\"$commit\"|" \
     "$formula"
   rm -f "$formula.bak"
   if [ "$latest" = "$current" ] && [ -n "${revision:-}" ]; then
     # The tap's revision belongs to this release, not to the template: put it back after the checksum.
-    sed -i.bak "/^ *sha256 /a\\
+    sed -i.bak "/^ \{0,2\}sha256 /a\\
 $revision
 " "$formula"; rm -f "$formula.bak"
   fi
