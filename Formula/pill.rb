@@ -20,9 +20,9 @@ class Pill < Formula
   depends_on "python@3.14"
 
   # gguf-radar scans model files for hidden attacks. It is installed in libexec
-  # and not linked. The first pill release that scans models uses this copy
-  # first, then one on PATH; this formula still builds 0.6.0, which does not call
-  # it. Bump the pin with each pill release.
+  # and not linked. Whether a pill release calls it (this copy first, then one on
+  # PATH) depends on that release's code; this formula only installs it. Bump the
+  # pin with each pill release.
   resource "gguf-radar" do
     url "https://files.pythonhosted.org/packages/ea/5b/14992f0dc22aa3b4cec380b999de6b8c253d488104fe08377a6e45f00931/gguf_radar-0.1.7.tar.gz"
     sha256 "33d699b5ea59b7f2f697fcbb25dd3bf1e0eac573c71023b4f6e71cfa68592942"

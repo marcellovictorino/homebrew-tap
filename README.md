@@ -14,7 +14,7 @@ brew install marcellovictorino/tap/<formula>
 
 ## Bundled gguf-radar
 
-The `pill` formula installs [gguf-radar](https://pypi.org/project/gguf-radar/) into its own `libexec`, with its Python dependencies (`jinja2`, `markupsafe`) as resources and Homebrew's `numpy` and `python@3.14`. It is not linked onto your `PATH`. The first pill release that scans models uses this copy first, then one on `PATH`; the formula still builds 0.6.0, which does not call it yet. The updater does not touch these pins, so each pill release needs this checklist:
+The `pill` formula installs [gguf-radar](https://pypi.org/project/gguf-radar/) into its own `libexec`, with its Python dependencies (`jinja2`, `markupsafe`) as resources and Homebrew's `numpy` and `python@3.14`. It is not linked onto your `PATH`. Whether a pill release calls this copy (first, then one on `PATH`) depends on that release's code; the formula only installs it. The updater does not touch these pins, so each pill release needs this checklist:
 
 1. Look up the newest `gguf-radar` release on PyPI and set the `gguf-radar` resource `url` and `sha256` to its source archive. Do the same for `jinja2` and `markupsafe` if the new gguf-radar needs newer ones.
 2. Run `.github/scripts/check-formulas.sh Formula/pill.rb` on a Mac where pill is not installed.
@@ -26,7 +26,7 @@ Each project publishes a GitHub release from its own repository. The `update` wo
 
 To list a project, give its formula a first line `# updater: OWNER/REPO`, a `url` of the form `https://github.com/OWNER/REPO/archive/refs/tags/vX.Y.Z.tar.gz` and a `sha256` line. A `COMMIT = "<sha>"` line, if present, is kept at the release's commit for stamping into the build. A `revision N` line, which makes `brew upgrade` reinstall a formula changed on the same release, is removed when the formula moves to a new release.
 
-The updater treats only these top-level declarations (indented by up to two spaces) as release metadata and rewrites them: the `url` tag archive, its `sha256` (and a trailing comment on that line, for a template copy), `COMMIT` and `revision`. Nested declarations, such as the `url` and `sha256` inside a `resource` block, are left exactly as they are.
+The updater treats these declarations as release metadata and rewrites them: the `url` tag archive and its `sha256` (with a trailing comment on that line, for a template copy), matched only when indented by up to two spaces, and `COMMIT` and `revision`, matched at any indentation. The `url` and `sha256` inside a `resource` block are nested deeper and are left exactly as they are.
 
 A formula may also have a second first-line comment, `# template: PATH`, naming a formula file in the project's own repository (desk-check does: `Formula/desk-check.rb`). The updater then copies that file as it is at the release tag, keeping this tap's `url`, `sha256`, `COMMIT` and `revision` and the two comments, so the install and test steps are changed in the project, never here. The copy is also repaired on a run where the formula is already on the latest release. A template that cannot be read fails that formula's update and leaves it as it was.
 
