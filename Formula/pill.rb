@@ -24,8 +24,8 @@ class Pill < Formula
   # PATH) depends on that release's code; this formula only installs it. Bump the
   # pin with each pill release.
   resource "gguf-radar" do
-    url "https://files.pythonhosted.org/packages/ea/5b/14992f0dc22aa3b4cec380b999de6b8c253d488104fe08377a6e45f00931/gguf_radar-0.1.7.tar.gz"
-    sha256 "33d699b5ea59b7f2f697fcbb25dd3bf1e0eac573c71023b4f6e71cfa68592942"
+    url "https://files.pythonhosted.org/packages/ea/27/93469dd5046aa4d351b925fc129978f335258b835752c7b189c5206193fa/gguf_radar-0.1.8.tar.gz"
+    sha256 "57f1fcdeea6b1a7a6ac5defec9166d250057794d8f325926348feae8377bdd8a"
   end
 
   resource "jinja2" do
