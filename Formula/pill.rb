@@ -4,13 +4,13 @@ class Pill < Formula
 
   desc "Run the Pi coding agent with local models served by llama.cpp"
   homepage "https://github.com/marcellovictorino/pill"
-  url "https://github.com/marcellovictorino/pill/archive/refs/tags/v0.7.0.tar.gz"
-  sha256 "d07714e42764e82c08c78871f31af89202d8eefa1397fe554074f990b31c619f" # checksum: set by the updater
+  url "https://github.com/marcellovictorino/pill/archive/refs/tags/v0.8.0.tar.gz"
+  sha256 "3b50e245bed6bb2100e7f6ddf469c8cf916bdff46840a89402a489cb41666814" # checksum: set by the updater
   license "MIT"
   head "https://github.com/marcellovictorino/pill.git", branch: "main"
 
   # The tag's commit. A source archive has no Git data, so it is stamped in.
-  COMMIT = "0f5ab817b1310c5cb565c1b1304dd9ab5051fdcb".freeze # commit: set by the updater
+  COMMIT = "9fa5a955bee41260a1e39c73654c67680e8d976c".freeze # commit: set by the updater
 
   depends_on "go" => :build
   depends_on "llama.cpp"
