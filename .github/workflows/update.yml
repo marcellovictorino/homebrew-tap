@@ -15,8 +15,10 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
-      # Each formula is updated, built and committed on its own, so one that
-      # fails its release lookup or its build does not hold back the others.
+      - name: Install Gitleaks
+        run: bash .github/scripts/install-gitleaks.sh
+      # Each formula is updated, built, scanned and committed on its own, so
+      # one that fails its release lookup, build or scan does not hold back the others.
       # The run still ends failed, naming each formula left behind.
       - name: Update, check and commit each formula
         env:

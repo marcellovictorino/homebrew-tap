@@ -1,10 +1,10 @@
 #!/bin/bash
-# Update, build-check, commit and push each opted-in formula on its own, so a
+# Update, build-check, scan, commit and push each opted-in formula on its own, so a
 # formula whose release lookup or build fails does not hold back the others.
 # A failed formula is put back as it was and named; the run then exits non-zero.
 #
 # Run from the tap's root, on main, with a git identity set. Needs what
-# update-formulas.sh and check-formulas.sh need.
+# update-formulas.sh and check-formulas.sh need, plus Gitleaks on PATH.
 # Usage: update-tap.sh [Formula/x.rb ...] (default: every formula)
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -27,6 +27,11 @@ for f in "$@"; do
     failed+=("$name"); continue
   fi
   git diff --quiet -- "$f" && continue
+  if ! gitleaks dir "$f" --config .gitleaks.toml --ignore-gitleaks-allow --redact --exit-code 1; then
+    git checkout -- "$f"
+    echo "::error::$name: Gitleaks scan failed; formula left unchanged"
+    failed+=("$name"); continue
+  fi
   if ! "$here/check-formulas.sh" "$f"; then
     git checkout -- "$f"
     echo "::error::$name: updated formula failed its build check; formula left unchanged"

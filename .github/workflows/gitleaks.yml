@@ -1,0 +1,97 @@
+name: gitleaks
+on:
+  pull_request_target:
+    branches: [main]
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  scan:
+    if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.base.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install Gitleaks
+        run: bash .github/scripts/install-gitleaks.sh
+      - name: Scan secrets
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+          PUSH_HEAD_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          empty_ignore="$(mktemp "$RUNNER_TEMP/gitleaks-ignore.XXXXXX")"
+          case "$GITHUB_EVENT_NAME" in
+            pull_request_target)
+              git fetch --no-tags --force origin "+refs/pull/$PR_NUMBER/head:refs/remotes/pull/$PR_NUMBER/head"
+              fetched_head="$(git rev-parse "refs/remotes/pull/$PR_NUMBER/head")"
+              if [[ "$fetched_head" != "$PR_HEAD_SHA" ]]; then
+                printf 'Pull-request head changed while fetching; run the check again.\n'
+                exit 1
+              fi
+              scan_repo="$GITHUB_WORKSPACE"
+              settings_dir="$GITHUB_WORKSPACE"
+              archive_repo="$GITHUB_WORKSPACE"
+              archive_sha="$PR_HEAD_SHA"
+              log_opts="$PR_BASE_SHA..$PR_HEAD_SHA --full-history --diff-filter=uxdb --diff-merges=separate"
+              ;;
+            push)
+              if [[ "$PUSH_BEFORE_SHA" =~ ^0+$ ]] || ! git cat-file -e "$PUSH_BEFORE_SHA^{commit}" 2>/dev/null; then
+                # A bare mirror keeps tracked .gitleaksignore files out of the scan path.
+                scan_repo="$RUNNER_TEMP/scan.git"
+                git clone --mirror "$GITHUB_WORKSPACE" "$scan_repo"
+                settings_dir=""
+                archive_git_dir="$scan_repo"
+                log_opts="--full-history --all --diff-filter=uxdb --diff-merges=separate"
+              else
+                git worktree add --detach "$RUNNER_TEMP/scan" "$PUSH_BEFORE_SHA"
+                scan_repo="$RUNNER_TEMP/scan"
+                settings_dir="$scan_repo"
+                archive_repo="$scan_repo"
+                log_opts="$PUSH_BEFORE_SHA..$PUSH_HEAD_SHA --full-history --diff-filter=uxdb --diff-merges=separate"
+              fi
+              archive_sha="$PUSH_HEAD_SHA"
+              ;;
+            workflow_dispatch)
+              scan_repo="$GITHUB_WORKSPACE"
+              settings_dir="$GITHUB_WORKSPACE"
+              tree_scan="$GITHUB_WORKSPACE"
+              log_opts="--full-history --all --diff-filter=uxdb --diff-merges=separate"
+              ;;
+            *)
+              printf 'Unsupported Gitleaks event: %s\n' "$GITHUB_EVENT_NAME" >&2
+              exit 1
+              ;;
+          esac
+          if [[ -n "${archive_repo:-}" || -n "${archive_git_dir:-}" ]]; then
+            tree_parent="$(mktemp -d "$RUNNER_TEMP/gitleaks-tree.XXXXXX")"
+            mkdir "$tree_parent/head"
+            attributes_dir="$(mktemp -d "$RUNNER_TEMP/gitleaks-attributes.XXXXXX")"
+            printf '* -export-ignore\n**/* -export-ignore\n' > "$attributes_dir/.gitattributes"
+            if [[ -n "${archive_repo:-}" ]]; then
+              archive_git_dir="$(git -C "$archive_repo" rev-parse --absolute-git-dir)"
+            fi
+            GIT_DIR="$archive_git_dir" GIT_WORK_TREE="$attributes_dir" GIT_ATTR_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git -C "$attributes_dir" archive --worktree-attributes "$archive_sha" | tar --no-same-owner -x -C "$tree_parent/head"
+            tree_scan="$tree_parent"
+          fi
+          if [[ -n "${settings_dir:-}" && -f "$settings_dir/.gitleaks.toml" ]]; then
+            config_args=(--config "$settings_dir/.gitleaks.toml")
+          else
+            printf 'title = "Gitleaks default rules"\n[extend]\nuseDefault = true\n' > "$RUNNER_TEMP/gitleaks-default.toml"
+            config_args=(--config "$RUNNER_TEMP/gitleaks-default.toml")
+          fi
+          if [[ -n "${settings_dir:-}" && -f "$settings_dir/.gitleaksignore" ]]; then
+            ignore_args=(--gitleaks-ignore-path "$settings_dir/.gitleaksignore")
+          else
+            ignore_args=(--gitleaks-ignore-path "$empty_ignore")
+          fi
+          "$RUNNER_TEMP/gitleaks" git "$scan_repo" --ignore-gitleaks-allow --redact --exit-code 1 "${config_args[@]}" "${ignore_args[@]}" --log-opts "$log_opts"
+          "$RUNNER_TEMP/gitleaks" dir "$tree_scan" --ignore-gitleaks-allow --redact --exit-code 1 "${config_args[@]}" "${ignore_args[@]}"

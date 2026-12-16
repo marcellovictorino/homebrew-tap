@@ -4,8 +4,8 @@
 # origin is a local bare repository.
 #
 # Why: one formula whose release lookup or build failed used to hold back
-# every formula's update, and a formula added before its release was tagged
-# passed CI on a placeholder checksum and then could not install.
+# every formula's update; a scan-rejected candidate must also stay unpublished.
+# A formula with a placeholder checksum must fail before Homebrew is touched.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 work=$(mktemp -d)
@@ -14,19 +14,55 @@ mkdir "$work/bin" "$work/tap"
 
 cat > "$work/bin/gh" <<'STUB'
 #!/bin/bash
+if [[ "$1" == api && "$2" == repos/o/scanfail/contents/Formula/scanfail-template.rb\?ref=v0.6.0 ]]; then
+  if [[ "$#" -ne 4 || "$3" != -H || "$4" != 'Accept: application/vnd.github.raw' ]]; then
+    echo "unexpected formula-template arguments" >&2
+    exit 2
+  fi
+  cat <<'FORMULA'
+class X < Formula
+  url "https://github.com/o/scanfail/archive/refs/tags/v0.6.0.tar.gz"
+  sha256 "1111111111111111111111111111111111111111111111111111111111111111" # placeholder
+  # scan-failure
+end
+FORMULA
+  exit
+fi
 case "$*" in
   "release view --repo o/a "*) echo v0.6.0 ;;
   "release view --repo o/b "*) echo v2.0.0 ;;
   "release view --repo o/badbuild "*) echo v0.6.0 ;;
+  "release view --repo o/scanfail "*) echo v0.6.0 ;;
   "release view --repo o/same "*) echo v0.5.0 ;;
+  "release view --repo o/zzclean "*) echo v0.6.0 ;;
   "release view --repo o/broken "*) echo "HTTP 401: Bad credentials" >&2; exit 1 ;;
   "api repos/o/a/commits/v0.6.0 "*) echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ;;
   "api repos/o/b/commits/v2.0.0 "*) echo bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb ;;
   "api repos/o/badbuild/commits/v0.6.0 "*) echo cccccccccccccccccccccccccccccccccccccccc ;;
+  "api repos/o/scanfail/commits/v0.6.0 "*) echo dddddddddddddddddddddddddddddddddddddddd ;;
+  "api repos/o/zzclean/commits/v0.6.0 "*) echo eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee ;;
   *) echo "unexpected gh $*" >&2; exit 2 ;;
 esac
 STUB
-printf '#!/bin/bash\nprintf "archive bytes for %%s" "${@: -1}"\n' > "$work/bin/curl"
+cat > "$work/bin/curl" <<'STUB'
+#!/bin/bash
+printf "archive bytes for %s" "${@: -1}"
+STUB
+cat > "$work/bin/gitleaks" <<'STUB'
+#!/bin/bash
+if [[ "$#" -ne 8 || "$1" != dir || "$3" != --config || "$4" != .gitleaks.toml ||
+      "$5" != --ignore-gitleaks-allow || "$6" != --redact || "$7" != --exit-code || "$8" != 1 ]]; then
+  echo "unexpected Gitleaks arguments" >&2
+  exit 2
+fi
+[ -f "$2" ] || exit 2
+printf '%s\n' "$2" >> "$GITLEAKS_LOG"
+if grep -q 'scan-failure' "$2"; then
+  echo "fixture finding" >&2
+  exit 1
+fi
+STUB
+export GITLEAKS_LOG="$work/gitleaks.log"
 # brew: nothing installed; every step succeeds except installing "badbuild".
 cat > "$work/bin/brew" <<STUB
 #!/bin/bash
@@ -55,6 +91,15 @@ mk b o/b 1.0.0
 mk badbuild o/badbuild 0.5.0
 mk broken o/broken 0.5.0
 mk same o/same 0.5.0
+printf '%s\n' \
+  '# updater: o/scanfail' \
+  '# template: Formula/scanfail-template.rb' \
+  'class X < Formula' \
+  '  url "https://github.com/o/scanfail/archive/refs/tags/v0.5.0.tar.gz"' \
+  "  sha256 \"$old\"" \
+  "  COMMIT = \"$zc\".freeze" \
+  'end' > Formula/scanfail.rb
+mk zzclean o/zzclean 0.5.0
 git add -A; git commit -qm start
 git init -q --bare "$work/origin.git"
 git remote add origin "$work/origin.git"
@@ -67,20 +112,31 @@ echo "$out"
 
 # Each updated formula is its own commit, touching only its own file, pushed.
 log=$(git --git-dir="$work/origin.git" log --format='%s' main)
-[ "$(echo "$log" | head -n2)" = "$(printf 'chore(b): update to the latest release\nchore(a): update to the latest release')" ] \
+[ "$(echo "$log" | head -n3)" = "$(printf 'chore(zzclean): update to the latest release\nchore(b): update to the latest release\nchore(a): update to the latest release')" ] \
   || fail "pushed commits: $log"
-for n in a b; do
+for n in a b zzclean; do
   files=$(git --git-dir="$work/origin.git" log --format= --name-only --grep="^chore($n):" main)
   [ "$files" = "Formula/$n.rb" ] || fail "$n commit touched: $files"
 done
 grep -q 'tags/v0.6.0.tar.gz' Formula/a.rb || fail "a: not bumped"
 grep -q 'tags/v2.0.0.tar.gz' Formula/b.rb || fail "b: not bumped"
+grep -q 'tags/v0.6.0.tar.gz' Formula/zzclean.rb || fail "zzclean: not bumped after scan failure"
 # Failed formulas are left as they were, uncommitted, and named.
-for n in badbuild broken same; do
+for n in badbuild broken same scanfail; do
   cmp -s "Formula/$n.rb" "$work/before/$n.rb" || fail "$n: changed but should not"
 done
+pushed_log=$(git --git-dir="$work/origin.git" log --format='%s' main)
+if [[ "$pushed_log" == *"chore(scanfail):"* ]]; then
+  fail "scan rejected by Gitleaks was pushed"
+fi
+if grep -Fq 'brew install --build-from-source local/formula-check/scanfail' "$work/brew.log"; then
+  fail "scan-rejected formula reached its build check"
+fi
+for n in a b scanfail zzclean; do
+  grep -Fqx "Formula/$n.rb" "$work/gitleaks.log" || fail "$n: candidate formula was not scanned"
+done
 [ -z "$(git status --porcelain)" ] || fail "working copy not clean: $(git status --porcelain)"
-echo "$out" | grep -q '^error: not updated: badbuild broken$' || fail "failures not named"
+[[ "$out" == *"error: not updated: badbuild broken scanfail"* ]] || fail "failures not named"
 
 # An edit already in the working copy is neither discarded nor published.
 echo "# local edit" >> Formula/same.rb
@@ -95,6 +151,6 @@ git checkout -q -- Formula/same.rb
 : > "$work/brew.log"
 sed -i.bak "s/$old/$(printf '0%.0s' {1..64})/" Formula/same.rb
 if out=$("$here/check-formulas.sh" Formula/same.rb 2>&1); then fail "placeholder formula passed the check"; fi
-echo "$out" | grep -q 'tag the project.s release first' || fail "placeholder message: $out"
+[[ "$out" == *"tag the project's release first"* ]] || fail "placeholder message: $out"
 [ ! -s "$work/brew.log" ] || fail "brew touched for a placeholder: $(cat "$work/brew.log")"
 echo "PASS"
