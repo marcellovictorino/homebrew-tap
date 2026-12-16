@@ -1,1 +1,4 @@
 title = "Homebrew tap Gitleaks config"
+
+[extend]
+useDefault = true
