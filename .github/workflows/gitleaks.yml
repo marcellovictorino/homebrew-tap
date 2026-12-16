@@ -13,9 +13,34 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: gitleaks/gitleaks-action@v3
+      - name: Install Gitleaks
+        run: |
+          cd "$RUNNER_TEMP"
+          curl --fail --location --silent --show-error \
+            https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz \
+            --output gitleaks.tar.gz
+          printf '%s  %s\n' '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb' 'gitleaks.tar.gz' | sha256sum --check --status
+          tar -xzf gitleaks.tar.gz gitleaks
+      - name: Scan secrets
         env:
-          GITHUB_TOKEN: ${{ github.token }}
-          GITLEAKS_CONFIG: .gitleaks.toml
-          GITLEAKS_ENABLE_COMMENTS: false
-          GITLEAKS_ENABLE_UPLOAD_ARTIFACT: false
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+          PUSH_HEAD_SHA: ${{ github.sha }}
+        run: |
+          case "$GITHUB_EVENT_NAME" in
+            pull_request)
+              log_opts="$PR_BASE_SHA..$PR_HEAD_SHA --full-history --diff-filter=tuxdb --diff-merges=separate"
+              ;;
+            push)
+              if [[ "$PUSH_BEFORE_SHA" =~ ^0+$ ]]; then
+                log_opts="--full-history --all --diff-filter=tuxdb --diff-merges=separate"
+              else
+                log_opts="$PUSH_BEFORE_SHA..$PUSH_HEAD_SHA --full-history --diff-filter=tuxdb --diff-merges=separate"
+              fi
+              ;;
+            *)
+              log_opts="--full-history --all --diff-filter=tuxdb --diff-merges=separate"
+              ;;
+          esac
+          "$RUNNER_TEMP/gitleaks" git . --config .gitleaks.toml --redact --exit-code 1 --log-opts "$log_opts"
