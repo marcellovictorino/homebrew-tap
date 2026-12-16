@@ -1,6 +1,7 @@
 name: gitleaks
 on:
-  pull_request:
+  pull_request_target:
+    branches: [main]
   workflow_dispatch:
   push:
     branches: [main]
@@ -8,11 +9,14 @@ permissions:
   contents: read
 jobs:
   scan:
+    if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ github.event.pull_request.base.sha || github.sha }}
           fetch-depth: 0
+          persist-credentials: false
       - name: Install Gitleaks
         run: |
           cd "$RUNNER_TEMP"
@@ -23,24 +27,45 @@ jobs:
           tar -xzf gitleaks.tar.gz gitleaks
       - name: Scan secrets
         env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PUSH_BEFORE_SHA: ${{ github.event.before }}
           PUSH_HEAD_SHA: ${{ github.sha }}
         run: |
+          trusted_config=""
           case "$GITHUB_EVENT_NAME" in
-            pull_request)
+            pull_request_target)
+              git fetch --no-tags --force origin "+refs/pull/$PR_NUMBER/head:refs/remotes/pull/$PR_NUMBER/head"
+              fetched_head="$(git rev-parse "refs/remotes/pull/$PR_NUMBER/head")"
+              if [[ "$fetched_head" != "$PR_HEAD_SHA" ]]; then
+                printf 'Pull-request head changed while fetching; run the check again.\n'
+                exit 1
+              fi
+              scan_repo="$GITHUB_WORKSPACE"
               log_opts="$PR_BASE_SHA..$PR_HEAD_SHA --full-history --diff-filter=tuxdb --diff-merges=separate"
               ;;
             push)
               if [[ "$PUSH_BEFORE_SHA" =~ ^0+$ ]]; then
+                scan_repo="$GITHUB_WORKSPACE"
+                trusted_config="$RUNNER_TEMP/gitleaks-default.toml"
+                printf 'title = "Gitleaks default rules"\n[extend]\nuseDefault = true\n' > "$trusted_config"
                 log_opts="--full-history --all --diff-filter=tuxdb --diff-merges=separate"
               else
+                git worktree add --detach "$RUNNER_TEMP/scan" "$PUSH_BEFORE_SHA"
+                scan_repo="$RUNNER_TEMP/scan"
                 log_opts="$PUSH_BEFORE_SHA..$PUSH_HEAD_SHA --full-history --diff-filter=tuxdb --diff-merges=separate"
               fi
               ;;
             *)
+              scan_repo="$GITHUB_WORKSPACE"
               log_opts="--full-history --all --diff-filter=tuxdb --diff-merges=separate"
               ;;
           esac
-          "$RUNNER_TEMP/gitleaks" git . --config .gitleaks.toml --redact --exit-code 1 --log-opts "$log_opts"
+          config_args=()
+          if [[ -n "$trusted_config" ]]; then
+            config_args=(--config "$trusted_config")
+          elif [[ -f "$scan_repo/.gitleaks.toml" ]]; then
+            config_args=(--config "$scan_repo/.gitleaks.toml")
+          fi
+          "$RUNNER_TEMP/gitleaks" git "$scan_repo" --ignore-gitleaks-allow --redact --exit-code 1 "${config_args[@]}" --log-opts "$log_opts"
