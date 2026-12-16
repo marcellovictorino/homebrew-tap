@@ -39,10 +39,8 @@ jobs:
               fi
               scan_repo="$GITHUB_WORKSPACE"
               settings_dir="$GITHUB_WORKSPACE"
-              tree_parent="$(mktemp -d "$RUNNER_TEMP/gitleaks-tree.XXXXXX")"
-              mkdir "$tree_parent/head"
-              git -C "$GITHUB_WORKSPACE" archive --worktree-attributes "$PR_HEAD_SHA" | tar --no-same-owner -x -C "$tree_parent/head"
-              tree_scan="$tree_parent"
+              archive_repo="$GITHUB_WORKSPACE"
+              archive_sha="$PR_HEAD_SHA"
               log_opts="$PR_BASE_SHA..$PR_HEAD_SHA --full-history --diff-filter=uxdb --diff-merges=separate"
               ;;
             push)
@@ -51,22 +49,16 @@ jobs:
                 scan_repo="$RUNNER_TEMP/scan.git"
                 git clone --mirror "$GITHUB_WORKSPACE" "$scan_repo"
                 settings_dir=""
+                archive_git_dir="$scan_repo"
                 log_opts="--full-history --all --diff-filter=uxdb --diff-merges=separate"
               else
                 git worktree add --detach "$RUNNER_TEMP/scan" "$PUSH_BEFORE_SHA"
                 scan_repo="$RUNNER_TEMP/scan"
                 settings_dir="$scan_repo"
+                archive_repo="$scan_repo"
                 log_opts="$PUSH_BEFORE_SHA..$PUSH_HEAD_SHA --full-history --diff-filter=uxdb --diff-merges=separate"
               fi
-              tree_parent="$(mktemp -d "$RUNNER_TEMP/gitleaks-tree.XXXXXX")"
-              mkdir "$tree_parent/head"
-              if [[ -n "$settings_dir" ]]; then
-                git -C "$scan_repo" archive --worktree-attributes "$PUSH_HEAD_SHA" | tar --no-same-owner -x -C "$tree_parent/head"
-              else
-                attributes_dir="$(mktemp -d "$RUNNER_TEMP/gitleaks-attributes.XXXXXX")"
-                GIT_DIR="$scan_repo" GIT_WORK_TREE="$attributes_dir" git -C "$attributes_dir" archive --worktree-attributes "$PUSH_HEAD_SHA" | tar --no-same-owner -x -C "$tree_parent/head"
-              fi
-              tree_scan="$tree_parent"
+              archive_sha="$PUSH_HEAD_SHA"
               ;;
             workflow_dispatch)
               scan_repo="$GITHUB_WORKSPACE"
@@ -79,6 +71,17 @@ jobs:
               exit 1
               ;;
           esac
+          if [[ -n "${archive_repo:-}" || -n "${archive_git_dir:-}" ]]; then
+            tree_parent="$(mktemp -d "$RUNNER_TEMP/gitleaks-tree.XXXXXX")"
+            mkdir "$tree_parent/head"
+            attributes_dir="$(mktemp -d "$RUNNER_TEMP/gitleaks-attributes.XXXXXX")"
+            printf '* -export-ignore\n**/* -export-ignore\n' > "$attributes_dir/.gitattributes"
+            if [[ -n "${archive_repo:-}" ]]; then
+              archive_git_dir="$(git -C "$archive_repo" rev-parse --absolute-git-dir)"
+            fi
+            GIT_DIR="$archive_git_dir" GIT_WORK_TREE="$attributes_dir" GIT_ATTR_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git -C "$attributes_dir" archive --worktree-attributes "$archive_sha" | tar --no-same-owner -x -C "$tree_parent/head"
+            tree_scan="$tree_parent"
+          fi
           if [[ -n "${settings_dir:-}" && -f "$settings_dir/.gitleaks.toml" ]]; then
             config_args=(--config "$settings_dir/.gitleaks.toml")
           else
