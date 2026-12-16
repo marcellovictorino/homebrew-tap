@@ -38,49 +38,40 @@ jobs:
                 exit 1
               fi
               scan_repo="$GITHUB_WORKSPACE"
+              settings_dir="$GITHUB_WORKSPACE"
               tree_parent="$(mktemp -d "$RUNNER_TEMP/gitleaks-tree.XXXXXX")"
               mkdir "$tree_parent/head"
-              git archive --worktree-attributes "$PR_HEAD_SHA" | tar --no-same-owner -x -C "$tree_parent/head"
+              git -C "$GITHUB_WORKSPACE" archive --worktree-attributes "$PR_HEAD_SHA" | tar --no-same-owner -x -C "$tree_parent/head"
               tree_scan="$tree_parent"
-              config_args=(--config "$GITHUB_WORKSPACE/.gitleaks.toml")
-              if [[ -f "$GITHUB_WORKSPACE/.gitleaksignore" ]]; then
-                ignore_args=(--gitleaks-ignore-path "$GITHUB_WORKSPACE/.gitleaksignore")
-              else
-                ignore_args=(--gitleaks-ignore-path "$empty_ignore")
-              fi
               log_opts="$PR_BASE_SHA..$PR_HEAD_SHA --full-history --diff-filter=uxdb --diff-merges=separate"
               ;;
             push)
-              tree_scan="$GITHUB_WORKSPACE"
               if [[ "$PUSH_BEFORE_SHA" =~ ^0+$ ]] || ! git cat-file -e "$PUSH_BEFORE_SHA^{commit}" 2>/dev/null; then
                 # A bare mirror keeps tracked .gitleaksignore files out of the scan path.
                 scan_repo="$RUNNER_TEMP/scan.git"
                 git clone --mirror "$GITHUB_WORKSPACE" "$scan_repo"
-                printf 'title = "Gitleaks default rules"\n[extend]\nuseDefault = true\n' > "$RUNNER_TEMP/gitleaks-default.toml"
-                config_args=(--config "$RUNNER_TEMP/gitleaks-default.toml")
-                ignore_args=(--gitleaks-ignore-path "$empty_ignore")
+                settings_dir=""
                 log_opts="--full-history --all --diff-filter=uxdb --diff-merges=separate"
               else
                 git worktree add --detach "$RUNNER_TEMP/scan" "$PUSH_BEFORE_SHA"
                 scan_repo="$RUNNER_TEMP/scan"
-                config_args=(--config "$scan_repo/.gitleaks.toml")
-                if [[ -f "$scan_repo/.gitleaksignore" ]]; then
-                  ignore_args=(--gitleaks-ignore-path "$scan_repo/.gitleaksignore")
-                else
-                  ignore_args=(--gitleaks-ignore-path "$empty_ignore")
-                fi
+                settings_dir="$scan_repo"
                 log_opts="$PUSH_BEFORE_SHA..$PUSH_HEAD_SHA --full-history --diff-filter=uxdb --diff-merges=separate"
               fi
+              tree_parent="$(mktemp -d "$RUNNER_TEMP/gitleaks-tree.XXXXXX")"
+              mkdir "$tree_parent/head"
+              if [[ -n "$settings_dir" ]]; then
+                git -C "$scan_repo" archive --worktree-attributes "$PUSH_HEAD_SHA" | tar --no-same-owner -x -C "$tree_parent/head"
+              else
+                attributes_dir="$(mktemp -d "$RUNNER_TEMP/gitleaks-attributes.XXXXXX")"
+                GIT_DIR="$scan_repo" GIT_WORK_TREE="$attributes_dir" git -C "$attributes_dir" archive --worktree-attributes "$PUSH_HEAD_SHA" | tar --no-same-owner -x -C "$tree_parent/head"
+              fi
+              tree_scan="$tree_parent"
               ;;
             workflow_dispatch)
               scan_repo="$GITHUB_WORKSPACE"
+              settings_dir="$GITHUB_WORKSPACE"
               tree_scan="$GITHUB_WORKSPACE"
-              config_args=(--config "$GITHUB_WORKSPACE/.gitleaks.toml")
-              if [[ -f "$GITHUB_WORKSPACE/.gitleaksignore" ]]; then
-                ignore_args=(--gitleaks-ignore-path "$GITHUB_WORKSPACE/.gitleaksignore")
-              else
-                ignore_args=(--gitleaks-ignore-path "$empty_ignore")
-              fi
               log_opts="--full-history --all --diff-filter=uxdb --diff-merges=separate"
               ;;
             *)
@@ -88,5 +79,16 @@ jobs:
               exit 1
               ;;
           esac
+          if [[ -n "${settings_dir:-}" && -f "$settings_dir/.gitleaks.toml" ]]; then
+            config_args=(--config "$settings_dir/.gitleaks.toml")
+          else
+            printf 'title = "Gitleaks default rules"\n[extend]\nuseDefault = true\n' > "$RUNNER_TEMP/gitleaks-default.toml"
+            config_args=(--config "$RUNNER_TEMP/gitleaks-default.toml")
+          fi
+          if [[ -n "${settings_dir:-}" && -f "$settings_dir/.gitleaksignore" ]]; then
+            ignore_args=(--gitleaks-ignore-path "$settings_dir/.gitleaksignore")
+          else
+            ignore_args=(--gitleaks-ignore-path "$empty_ignore")
+          fi
           "$RUNNER_TEMP/gitleaks" git "$scan_repo" --ignore-gitleaks-allow --redact --exit-code 1 "${config_args[@]}" "${ignore_args[@]}" --log-opts "$log_opts"
           "$RUNNER_TEMP/gitleaks" dir "$tree_scan" --ignore-gitleaks-allow --redact --exit-code 1 "${config_args[@]}" "${ignore_args[@]}"
