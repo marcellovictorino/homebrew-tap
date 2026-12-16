@@ -42,7 +42,9 @@ jobs:
               ;;
             push)
               if [[ "$PUSH_BEFORE_SHA" =~ ^0+$ ]] || ! git cat-file -e "$PUSH_BEFORE_SHA^{commit}" 2>/dev/null; then
-                scan_repo="$GITHUB_WORKSPACE"
+                # A bare mirror keeps tracked .gitleaksignore files out of the scan path.
+                scan_repo="$RUNNER_TEMP/scan.git"
+                git clone --mirror "$GITHUB_WORKSPACE" "$scan_repo"
                 trusted_config="$RUNNER_TEMP/gitleaks-default.toml"
                 trusted_ignore="$RUNNER_TEMP/gitleaksignore"
                 printf 'title = "Gitleaks default rules"\n[extend]\nuseDefault = true\n' > "$trusted_config"

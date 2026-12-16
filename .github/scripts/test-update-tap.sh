@@ -25,6 +25,14 @@ case "$*" in
   "api repos/o/a/commits/v0.6.0 "*) echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ;;
   "api repos/o/b/commits/v2.0.0 "*) echo bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb ;;
   "api repos/o/badbuild/commits/v0.6.0 "*) echo cccccccccccccccccccccccccccccccccccccccc ;;
+  "api repos/o/scanfail/contents/Formula/scanfail-template.rb?ref=v0.6.0 -H Accept: application/vnd.github.raw") cat <<'FORMULA'
+class X < Formula
+  url "https://github.com/o/scanfail/archive/refs/tags/v0.6.0.tar.gz"
+  sha256 "1111111111111111111111111111111111111111111111111111111111111111" # placeholder
+  # scan-failure
+end
+FORMULA
+    ;;
   "api repos/o/scanfail/commits/v0.6.0 "*) echo dddddddddddddddddddddddddddddddddddddddd ;;
   "api repos/o/zzclean/commits/v0.6.0 "*) echo eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee ;;
   *) echo "unexpected gh $*" >&2; exit 2 ;;
@@ -36,9 +44,14 @@ printf "archive bytes for %s" "${@: -1}"
 STUB
 cat > "$work/bin/gitleaks" <<'STUB'
 #!/bin/bash
-echo "$*" >> "$GITLEAKS_LOG"
-[ "$1" = dir ] || exit 2
-if grep -q '^# scan-failure$' "$2"; then
+if [[ "$#" -ne 8 || "$1" != dir || "$3" != --config || "$4" != .gitleaks.toml ||
+      "$5" != --ignore-gitleaks-allow || "$6" != --redact || "$7" != --exit-code || "$8" != 1 ]]; then
+  echo "unexpected Gitleaks arguments" >&2
+  exit 2
+fi
+[ -f "$2" ] || exit 2
+printf '%s\n' "$2" >> "$GITLEAKS_LOG"
+if grep -q 'scan-failure' "$2"; then
   echo "fixture finding" >&2
   exit 1
 fi
@@ -72,8 +85,14 @@ mk b o/b 1.0.0
 mk badbuild o/badbuild 0.5.0
 mk broken o/broken 0.5.0
 mk same o/same 0.5.0
-mk scanfail o/scanfail 0.5.0
-echo '# scan-failure' >> Formula/scanfail.rb
+printf '%s\n' \
+  '# updater: o/scanfail' \
+  '# template: Formula/scanfail-template.rb' \
+  'class X < Formula' \
+  '  url "https://github.com/o/scanfail/archive/refs/tags/v0.5.0.tar.gz"' \
+  "  sha256 \"$old\"" \
+  "  COMMIT = \"$zc\".freeze" \
+  'end' > Formula/scanfail.rb
 mk zzclean o/zzclean 0.5.0
 git add -A; git commit -qm start
 git init -q --bare "$work/origin.git"
@@ -108,8 +127,7 @@ if grep -Fq 'brew install --build-from-source local/formula-check/scanfail' "$wo
   fail "scan-rejected formula reached its build check"
 fi
 for n in a b scanfail zzclean; do
-  grep -Fqx "dir Formula/$n.rb --config .gitleaks.toml --ignore-gitleaks-allow --redact --exit-code 1" "$work/gitleaks.log" \
-    || fail "$n: candidate formula was not scanned"
+  grep -Fqx "Formula/$n.rb" "$work/gitleaks.log" || fail "$n: candidate formula was not scanned"
 done
 [ -z "$(git status --porcelain)" ] || fail "working copy not clean: $(git status --porcelain)"
 [[ "$out" == *"error: not updated: badbuild broken scanfail"* ]] || fail "failures not named"
