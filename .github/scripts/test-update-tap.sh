@@ -14,6 +14,20 @@ mkdir "$work/bin" "$work/tap"
 
 cat > "$work/bin/gh" <<'STUB'
 #!/bin/bash
+if [[ "$1" == api && "$2" == repos/o/scanfail/contents/Formula/scanfail-template.rb\?ref=v0.6.0 ]]; then
+  if [[ "$#" -ne 4 || "$3" != -H || "$4" != 'Accept: application/vnd.github.raw' ]]; then
+    echo "unexpected formula-template arguments" >&2
+    exit 2
+  fi
+  cat <<'FORMULA'
+class X < Formula
+  url "https://github.com/o/scanfail/archive/refs/tags/v0.6.0.tar.gz"
+  sha256 "1111111111111111111111111111111111111111111111111111111111111111" # placeholder
+  # scan-failure
+end
+FORMULA
+  exit
+fi
 case "$*" in
   "release view --repo o/a "*) echo v0.6.0 ;;
   "release view --repo o/b "*) echo v2.0.0 ;;
@@ -25,14 +39,6 @@ case "$*" in
   "api repos/o/a/commits/v0.6.0 "*) echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ;;
   "api repos/o/b/commits/v2.0.0 "*) echo bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb ;;
   "api repos/o/badbuild/commits/v0.6.0 "*) echo cccccccccccccccccccccccccccccccccccccccc ;;
-  "api repos/o/scanfail/contents/Formula/scanfail-template.rb?ref=v0.6.0 -H Accept: application/vnd.github.raw") cat <<'FORMULA'
-class X < Formula
-  url "https://github.com/o/scanfail/archive/refs/tags/v0.6.0.tar.gz"
-  sha256 "1111111111111111111111111111111111111111111111111111111111111111" # placeholder
-  # scan-failure
-end
-FORMULA
-    ;;
   "api repos/o/scanfail/commits/v0.6.0 "*) echo dddddddddddddddddddddddddddddddddddddddd ;;
   "api repos/o/zzclean/commits/v0.6.0 "*) echo eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee ;;
   *) echo "unexpected gh $*" >&2; exit 2 ;;

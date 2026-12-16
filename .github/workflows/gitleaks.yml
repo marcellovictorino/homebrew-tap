@@ -27,8 +27,8 @@ jobs:
           PUSH_BEFORE_SHA: ${{ github.event.before }}
           PUSH_HEAD_SHA: ${{ github.sha }}
         run: |
-          trusted_config=""
-          trusted_ignore=""
+          set -euo pipefail
+          empty_ignore="$(mktemp "$RUNNER_TEMP/gitleaks-ignore.XXXXXX")"
           case "$GITHUB_EVENT_NAME" in
             pull_request_target)
               git fetch --no-tags --force origin "+refs/pull/$PR_NUMBER/head:refs/remotes/pull/$PR_NUMBER/head"
@@ -38,37 +38,55 @@ jobs:
                 exit 1
               fi
               scan_repo="$GITHUB_WORKSPACE"
+              tree_parent="$(mktemp -d "$RUNNER_TEMP/gitleaks-tree.XXXXXX")"
+              mkdir "$tree_parent/head"
+              git archive --worktree-attributes "$PR_HEAD_SHA" | tar --no-same-owner -x -C "$tree_parent/head"
+              tree_scan="$tree_parent"
+              config_args=(--config "$GITHUB_WORKSPACE/.gitleaks.toml")
+              if [[ -f "$GITHUB_WORKSPACE/.gitleaksignore" ]]; then
+                ignore_args=(--gitleaks-ignore-path "$GITHUB_WORKSPACE/.gitleaksignore")
+              else
+                ignore_args=(--gitleaks-ignore-path "$empty_ignore")
+              fi
               log_opts="$PR_BASE_SHA..$PR_HEAD_SHA --full-history --diff-filter=uxdb --diff-merges=separate"
               ;;
             push)
+              tree_scan="$GITHUB_WORKSPACE"
               if [[ "$PUSH_BEFORE_SHA" =~ ^0+$ ]] || ! git cat-file -e "$PUSH_BEFORE_SHA^{commit}" 2>/dev/null; then
                 # A bare mirror keeps tracked .gitleaksignore files out of the scan path.
                 scan_repo="$RUNNER_TEMP/scan.git"
                 git clone --mirror "$GITHUB_WORKSPACE" "$scan_repo"
-                trusted_config="$RUNNER_TEMP/gitleaks-default.toml"
-                trusted_ignore="$RUNNER_TEMP/gitleaksignore"
-                printf 'title = "Gitleaks default rules"\n[extend]\nuseDefault = true\n' > "$trusted_config"
-                : > "$trusted_ignore"
+                printf 'title = "Gitleaks default rules"\n[extend]\nuseDefault = true\n' > "$RUNNER_TEMP/gitleaks-default.toml"
+                config_args=(--config "$RUNNER_TEMP/gitleaks-default.toml")
+                ignore_args=(--gitleaks-ignore-path "$empty_ignore")
                 log_opts="--full-history --all --diff-filter=uxdb --diff-merges=separate"
               else
                 git worktree add --detach "$RUNNER_TEMP/scan" "$PUSH_BEFORE_SHA"
                 scan_repo="$RUNNER_TEMP/scan"
+                config_args=(--config "$scan_repo/.gitleaks.toml")
+                if [[ -f "$scan_repo/.gitleaksignore" ]]; then
+                  ignore_args=(--gitleaks-ignore-path "$scan_repo/.gitleaksignore")
+                else
+                  ignore_args=(--gitleaks-ignore-path "$empty_ignore")
+                fi
                 log_opts="$PUSH_BEFORE_SHA..$PUSH_HEAD_SHA --full-history --diff-filter=uxdb --diff-merges=separate"
               fi
               ;;
-            *)
+            workflow_dispatch)
               scan_repo="$GITHUB_WORKSPACE"
+              tree_scan="$GITHUB_WORKSPACE"
+              config_args=(--config "$GITHUB_WORKSPACE/.gitleaks.toml")
+              if [[ -f "$GITHUB_WORKSPACE/.gitleaksignore" ]]; then
+                ignore_args=(--gitleaks-ignore-path "$GITHUB_WORKSPACE/.gitleaksignore")
+              else
+                ignore_args=(--gitleaks-ignore-path "$empty_ignore")
+              fi
               log_opts="--full-history --all --diff-filter=uxdb --diff-merges=separate"
               ;;
+            *)
+              printf 'Unsupported Gitleaks event: %s\n' "$GITHUB_EVENT_NAME" >&2
+              exit 1
+              ;;
           esac
-          config_args=()
-          if [[ -n "$trusted_config" ]]; then
-            config_args=(--config "$trusted_config")
-          elif [[ -f "$scan_repo/.gitleaks.toml" ]]; then
-            config_args=(--config "$scan_repo/.gitleaks.toml")
-          fi
-          ignore_args=(--gitleaks-ignore-path "$scan_repo")
-          if [[ -n "$trusted_ignore" ]]; then
-            ignore_args=(--gitleaks-ignore-path "$trusted_ignore")
-          fi
           "$RUNNER_TEMP/gitleaks" git "$scan_repo" --ignore-gitleaks-allow --redact --exit-code 1 "${config_args[@]}" "${ignore_args[@]}" --log-opts "$log_opts"
+          "$RUNNER_TEMP/gitleaks" dir "$tree_scan" --ignore-gitleaks-allow --redact --exit-code 1 "${config_args[@]}" "${ignore_args[@]}"
