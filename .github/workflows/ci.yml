@@ -14,6 +14,11 @@ jobs:
         run: .github/scripts/test-update-formulas.sh
       - name: Per-formula updater test
         run: .github/scripts/test-update-tap.sh
+      # GitHub's macOS images set HOMEBREW_NO_AUTO_UPDATE, so Homebrew would
+      # resolve dependencies from the image's snapshot and can install an older
+      # go than a release's go.mod requires.
+      - name: Refresh Homebrew
+        run: brew update
       # Audits, builds and tests every formula; fails on a formula whose release
       # is not tagged yet (all-zero placeholder checksum).
       - name: Check formulas
