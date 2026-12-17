@@ -1,6 +1,9 @@
 name: gitleaks
 on:
-  pull_request_target:
+  # Not pull_request_target: GitHub blocks it on public repositories by default, and this
+  # scan needs no secrets. The pull request can edit this file, but the scan still takes its
+  # rules and ignore list from the base commit checked out below.
+  pull_request:
     branches: [main]
   workflow_dispatch:
   push:
@@ -30,7 +33,7 @@ jobs:
           set -euo pipefail
           empty_ignore="$(mktemp "$RUNNER_TEMP/gitleaks-ignore.XXXXXX")"
           case "$GITHUB_EVENT_NAME" in
-            pull_request_target)
+            pull_request)
               git fetch --no-tags --force origin "+refs/pull/$PR_NUMBER/head:refs/remotes/pull/$PR_NUMBER/head"
               fetched_head="$(git rev-parse "refs/remotes/pull/$PR_NUMBER/head")"
               if [[ "$fetched_head" != "$PR_HEAD_SHA" ]]; then
