@@ -11,7 +11,34 @@ concurrency:
 permissions:
   contents: write
 jobs:
+  # Most runs find no new release. The lookup needs no Mac, so it runs on Linux and
+  # the macOS job, which GitHub sometimes cannot find a runner for, starts only when
+  # a formula would change.
+  lookup:
+    runs-on: ubuntu-latest
+    outputs:
+      changed: ${{ steps.lookup.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v7
+      # A formula whose lookup fails also counts as changed, so the macOS job runs and
+      # reports it as it always has; the other formulas are still looked up.
+      - name: Look up the latest releases
+        id: lookup
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          failed=false
+          for formula in Formula/*.rb; do
+            .github/scripts/update-formulas.sh "$formula" || failed=true
+          done
+          if [ "$failed" = true ] || ! git diff --quiet -- Formula; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
   update:
+    needs: lookup
+    if: needs.lookup.outputs.changed == 'true'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
