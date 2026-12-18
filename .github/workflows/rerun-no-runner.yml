@@ -1,0 +1,36 @@
+name: rerun-no-runner
+# GitHub sometimes has no macOS runner free: the job waits 15 minutes, ends cancelled
+# with no runner and no steps, and the run fails. Such a job is safe to run again, so
+# this re-runs the failed jobs once. A run with a real failure, or a second attempt, is
+# left alone. Only the first attempt is watched, so there is no re-run loop.
+on:
+  workflow_run:
+    workflows: [ci, update]
+    types: [completed]
+permissions:
+  actions: write
+jobs:
+  rerun:
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt == 1
+    runs-on: ubuntu-latest
+    steps:
+      - name: Re-run the failed jobs when none had a runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          REPO: ${{ github.repository }}
+          # Reads the attempt's jobs: "rerun" when every job that did not succeed or get
+          # skipped was cancelled with an empty runner name and no steps (and there is at
+          # least one), otherwise "leave" for a person. The workflow's test,
+          # .github/scripts/test-rerun-no-runner.sh, runs this same filter on real past runs.
+          DECISION: >-
+            [.jobs[] | select(.conclusion != "success" and .conclusion != "skipped")] as $bad
+            | [$bad[] | select(.conclusion == "cancelled" and (.runner_name // "") == "" and (.steps | length) == 0)] as $nr
+            | if ($nr | length) > 0 and ($nr | length) == ($bad | length) then "rerun" else "leave" end
+        run: |
+          set -euo pipefail
+          decision=$(gh api --paginate "repos/$REPO/actions/runs/$RUN_ID/attempts/1/jobs" | jq -rs '{jobs: [.[].jobs[]]}' | jq -r "$DECISION")
+          echo "run $RUN_ID attempt 1: $decision"
+          if [ "$decision" = rerun ]; then
+            gh run rerun "$RUN_ID" --repo "$REPO" --failed
+          fi
