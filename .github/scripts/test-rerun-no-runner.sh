@@ -14,7 +14,11 @@ check 50116950480 rerun "ci tap job cancelled, no runner, no steps"
 check 50060217033 rerun "update job cancelled, no runner, no steps"
 check 50103555742 leave "update job failed on a runner, with steps"
 # A real failure beside a no-runner job: the failed job decides.
-mixed=$(mktemp); trap 'rm -f "$mixed"' EXIT
+mixed=$(mktemp)
 jq -s '{jobs: (.[0].jobs + .[1].jobs)}' "$here/fixtures/jobs-50116950480-attempt1.json" "$here/fixtures/jobs-50103555742-attempt1.json" > "$mixed"
 if [ "$(decide "$mixed")" = leave ]; then echo "ok   no-runner job beside a failed job: leave"; else echo "FAIL mixed run" >&2; fail=1; fi
+# A no-runner job beside a job that timed out after getting a runner is not a no-runner run.
+timed=$(mktemp); trap 'rm -f "$mixed" "$timed"' EXIT
+jq -s '{jobs: (.[0].jobs + [.[0].jobs[0] | .name = "other" | .conclusion = "timed_out" | .runner_name = "GitHub Actions 1"])}' "$here/fixtures/jobs-50116950480-attempt1.json" > "$timed"
+if [ "$(decide "$timed")" = leave ]; then echo "ok   no-runner job beside a timed-out job: leave"; else echo "FAIL timed-out mix" >&2; fail=1; fi
 exit $fail

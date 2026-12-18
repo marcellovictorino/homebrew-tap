@@ -19,14 +19,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RUN_ID: ${{ github.event.workflow_run.id }}
           REPO: ${{ github.repository }}
-          # Reads the attempt's jobs: "rerun" when a job was cancelled with an empty runner
-          # name and no steps and no job failed, otherwise "leave". The workflow's test,
+          # Reads the attempt's jobs: "rerun" when every job that did not succeed or get
+          # skipped was cancelled with an empty runner name and no steps (and there is at
+          # least one), otherwise "leave" for a person. The workflow's test,
           # .github/scripts/test-rerun-no-runner.sh, runs this same filter on real past runs.
           DECISION: >-
-            [.jobs[]] as $jobs
-            | if ([$jobs[] | select(.conclusion == "failure")] | length) > 0 then "leave"
-              elif ([$jobs[] | select(.conclusion == "cancelled" and .runner_name == "" and (.steps | length) == 0)] | length) > 0 then "rerun"
-              else "leave" end
+            [.jobs[] | select(.conclusion != "success" and .conclusion != "skipped")] as $bad
+            | [$bad[] | select(.conclusion == "cancelled" and (.runner_name // "") == "" and (.steps | length) == 0)] as $nr
+            | if ($nr | length) > 0 and ($nr | length) == ($bad | length) then "rerun" else "leave" end
         run: |
           set -euo pipefail
           decision=$(gh api --paginate "repos/$REPO/actions/runs/$RUN_ID/attempts/1/jobs" | jq -rs '{jobs: [.[].jobs[]]}' | jq -r "$DECISION")

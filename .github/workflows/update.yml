@@ -16,6 +16,8 @@ jobs:
   # a formula would change.
   lookup:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     outputs:
       changed: ${{ steps.lookup.outputs.changed }}
     steps:
