@@ -9,6 +9,10 @@ mkdir "$work/bin" "$work/Formula"
 cat > "$work/bin/gh" <<'STUB'
 #!/bin/bash
 if [[ "$1" == release && "$2" == view && "$3" == --repo ]]; then
+  if [[ "$#" -ne 8 || "$5" != --json || "$6" != tagName || "$7" != --jq || "$8" != .tagName ]]; then
+    echo "unexpected gh release view arguments" >&2
+    exit 2
+  fi
   case "$4" in
     o/new|o/tpl|o/tplgone|o/res) echo v0.6.0 ;;
     o/same|o/tplsame) echo v0.5.0 ;;
@@ -20,6 +24,18 @@ if [[ "$1" == release && "$2" == view && "$3" == --repo ]]; then
   exit
 fi
 if [[ "$1" == api ]]; then
+  case "$2" in
+    repos/*/commits/*)
+      if [[ "$#" -ne 4 || "$3" != --jq || "$4" != .sha ]]; then
+        echo "unexpected gh api commit arguments" >&2
+        exit 2
+      fi ;;
+    repos/*/contents/*)
+      if [[ "$#" -ne 4 || "$3" != -H || "$4" != 'Accept: application/vnd.github.raw' ]]; then
+        echo "unexpected gh api template arguments" >&2
+        exit 2
+      fi ;;
+  esac
   case "$2" in
     repos/o/new/commits/v0.6.0) echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ;;
     repos/o/res/commits/v0.6.0) echo dddddddddddddddddddddddddddddddddddddddd ;;

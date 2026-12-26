@@ -29,6 +29,10 @@ FORMULA
   exit
 fi
 if [[ "$1" == release && "$2" == view && "$3" == --repo ]]; then
+  if [[ "$#" -ne 8 || "$5" != --json || "$6" != tagName || "$7" != --jq || "$8" != .tagName ]]; then
+    echo "unexpected gh release view arguments" >&2
+    exit 2
+  fi
   case "$4" in
     o/a|o/badbuild|o/scanfail|o/zzclean) echo v0.6.0 ;;
     o/b) echo v2.0.0 ;;
@@ -39,6 +43,13 @@ if [[ "$1" == release && "$2" == view && "$3" == --repo ]]; then
   exit
 fi
 if [[ "$1" == api ]]; then
+  case "$2" in
+    repos/*/commits/*)
+      if [[ "$#" -ne 4 || "$3" != --jq || "$4" != .sha ]]; then
+        echo "unexpected gh api commit arguments" >&2
+        exit 2
+      fi ;;
+  esac
   case "$2" in
     repos/o/a/commits/v0.6.0) echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ;;
     repos/o/b/commits/v2.0.0) echo bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb ;;
@@ -79,7 +90,7 @@ cat > "$work/bin/brew" <<STUB
 case "\$1" in
   --repo) echo "$work/scratch-tap" ;;
   trust) exit 1 ;;
-  install) case "\${!#}" in */badbuild) echo "build failed" >&2; exit 1 ;; esac ;;
+  install) if [[ "\$#" -eq 3 && "\$2" == --build-from-source && "\$3" == */badbuild ]]; then echo "build failed" >&2; exit 1; fi ;;
 esac
 exit 0
 STUB
@@ -138,6 +149,9 @@ pushed_log=$(git --git-dir="$work/origin.git" log --format='%s' main)
 if [[ "$pushed_log" == *"chore(scanfail):"* ]]; then
   fail "scan rejected by Gitleaks was pushed"
 fi
+# The recorder and this needle must agree on the format, or the guard below can never fire.
+grep -Fqx "$(printf '%s\037' brew install --build-from-source local/formula-check/badbuild)" "$work/brew.log" ||
+  fail "brew.log has no record of the badbuild install call"
 if grep -Fqx "$(printf '%s\037' brew install --build-from-source local/formula-check/scanfail)" "$work/brew.log"; then
   fail "scan-rejected formula reached its build check"
 fi
