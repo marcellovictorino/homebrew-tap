@@ -90,7 +90,9 @@ cat > "$work/bin/brew" <<STUB
 case "\$1" in
   --repo) echo "$work/scratch-tap" ;;
   trust) exit 1 ;;
-  install) if [[ "\$#" -eq 3 && "\$2" == --build-from-source && "\$3" == */badbuild ]]; then echo "build failed" >&2; exit 1; fi ;;
+  install)
+    if [[ "\$#" -ne 3 || "\$2" != --build-from-source ]]; then echo "unexpected brew install arguments" >&2; exit 2; fi
+    case "\$3" in */badbuild) echo "build failed" >&2; exit 1 ;; esac ;;
 esac
 exit 0
 STUB
