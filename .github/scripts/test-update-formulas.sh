@@ -8,25 +8,48 @@ mkdir "$work/bin" "$work/Formula"
 
 cat > "$work/bin/gh" <<'STUB'
 #!/bin/bash
-case "$*" in
-  "release view --repo o/new "*)   echo v0.6.0 ;;
-  "release view --repo o/same "*)  echo v0.5.0 ;;
-  "release view --repo o/older "*) echo v0.4.0 ;;
-  "release view --repo o/none "*)  echo "release not found" >&2; exit 1 ;;
-  "release view --repo o/broken "*) echo "HTTP 401: Bad credentials" >&2; exit 1 ;;
-  "api repos/o/new/commits/v0.6.0 "*)  echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ;;
-  "release view --repo o/tpl "*)   echo v0.6.0 ;;
-  "release view --repo o/tplsame "*) echo v0.5.0 ;;
-  "release view --repo o/tplgone "*) echo v0.6.0 ;;
-  "release view --repo o/res "*)   echo v0.6.0 ;;
-  "api repos/o/res/commits/v0.6.0 "*)  echo dddddddddddddddddddddddddddddddddddddddd ;;
-  "api repos/o/tpl/commits/v0.6.0 "*) echo bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb ;;
-  "api repos/o/tplgone/commits/v0.6.0 "*) echo cccccccccccccccccccccccccccccccccccccccc ;;
-  "api repos/o/tpl/contents/Formula/x.rb?ref=v0.6.0 "*) cat "$TPL" ;;
-  "api repos/o/tplsame/contents/Formula/x.rb?ref=v0.5.0 "*) cat "$TPL" ;;
-  "api repos/o/tplgone/contents/Formula/x.rb?ref=v0.6.0 "*) echo "HTTP 404: Not Found" >&2; exit 1 ;;
-  *) echo "unexpected gh $*" >&2; exit 2 ;;
-esac
+if [[ "$1" == release && "$2" == view && "$3" == --repo ]]; then
+  if [[ "$#" -ne 8 || "$5" != --json || "$6" != tagName || "$7" != --jq || "$8" != .tagName ]]; then
+    echo "unexpected gh release view arguments" >&2
+    exit 2
+  fi
+  case "$4" in
+    o/new|o/tpl|o/tplgone|o/res) echo v0.6.0 ;;
+    o/same|o/tplsame) echo v0.5.0 ;;
+    o/older) echo v0.4.0 ;;
+    o/none) echo "release not found" >&2; exit 1 ;;
+    o/broken) echo "HTTP 401: Bad credentials" >&2; exit 1 ;;
+    *) echo "unexpected gh release view repo: $4" >&2; exit 2 ;;
+  esac
+  exit
+fi
+if [[ "$1" == api ]]; then
+  case "$2" in
+    repos/*/commits/*)
+      if [[ "$#" -ne 4 || "$3" != --jq || "$4" != .sha ]]; then
+        echo "unexpected gh api commit arguments" >&2
+        exit 2
+      fi ;;
+    repos/*/contents/*)
+      if [[ "$#" -ne 4 || "$3" != -H || "$4" != 'Accept: application/vnd.github.raw' ]]; then
+        echo "unexpected gh api template arguments" >&2
+        exit 2
+      fi ;;
+  esac
+  case "$2" in
+    repos/o/new/commits/v0.6.0) echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ;;
+    repos/o/res/commits/v0.6.0) echo dddddddddddddddddddddddddddddddddddddddd ;;
+    repos/o/tpl/commits/v0.6.0) echo bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb ;;
+    repos/o/tplgone/commits/v0.6.0) echo cccccccccccccccccccccccccccccccccccccccc ;;
+    repos/o/tpl/contents/Formula/x.rb\?ref=v0.6.0) cat "$TPL" ;;
+    repos/o/tplsame/contents/Formula/x.rb\?ref=v0.5.0) cat "$TPL" ;;
+    repos/o/tplgone/contents/Formula/x.rb\?ref=v0.6.0) echo "HTTP 404: Not Found" >&2; exit 1 ;;
+    *) echo "unexpected gh api path: $2" >&2; exit 2 ;;
+  esac
+  exit
+fi
+echo "unexpected gh command: $1" >&2
+exit 2
 STUB
 printf '#!/bin/bash\nprintf "archive bytes for %%s" "${@: -1}"\n' > "$work/bin/curl"
 chmod +x "$work/bin/gh" "$work/bin/curl"
