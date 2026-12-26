@@ -10,6 +10,8 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
+      - name: Test stand-ins keep argument boundaries
+        run: .github/scripts/check-test-stubs.sh
       - name: Updater script test
         run: .github/scripts/test-update-formulas.sh
       - name: Per-formula updater test

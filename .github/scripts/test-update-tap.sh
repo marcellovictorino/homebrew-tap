@@ -28,21 +28,29 @@ end
 FORMULA
   exit
 fi
-case "$*" in
-  "release view --repo o/a "*) echo v0.6.0 ;;
-  "release view --repo o/b "*) echo v2.0.0 ;;
-  "release view --repo o/badbuild "*) echo v0.6.0 ;;
-  "release view --repo o/scanfail "*) echo v0.6.0 ;;
-  "release view --repo o/same "*) echo v0.5.0 ;;
-  "release view --repo o/zzclean "*) echo v0.6.0 ;;
-  "release view --repo o/broken "*) echo "HTTP 401: Bad credentials" >&2; exit 1 ;;
-  "api repos/o/a/commits/v0.6.0 "*) echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ;;
-  "api repos/o/b/commits/v2.0.0 "*) echo bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb ;;
-  "api repos/o/badbuild/commits/v0.6.0 "*) echo cccccccccccccccccccccccccccccccccccccccc ;;
-  "api repos/o/scanfail/commits/v0.6.0 "*) echo dddddddddddddddddddddddddddddddddddddddd ;;
-  "api repos/o/zzclean/commits/v0.6.0 "*) echo eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee ;;
-  *) echo "unexpected gh $*" >&2; exit 2 ;;
-esac
+if [[ "$1" == release && "$2" == view && "$3" == --repo ]]; then
+  case "$4" in
+    o/a|o/badbuild|o/scanfail|o/zzclean) echo v0.6.0 ;;
+    o/b) echo v2.0.0 ;;
+    o/same) echo v0.5.0 ;;
+    o/broken) echo "HTTP 401: Bad credentials" >&2; exit 1 ;;
+    *) echo "unexpected gh release view repo: $4" >&2; exit 2 ;;
+  esac
+  exit
+fi
+if [[ "$1" == api ]]; then
+  case "$2" in
+    repos/o/a/commits/v0.6.0) echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ;;
+    repos/o/b/commits/v2.0.0) echo bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb ;;
+    repos/o/badbuild/commits/v0.6.0) echo cccccccccccccccccccccccccccccccccccccccc ;;
+    repos/o/scanfail/commits/v0.6.0) echo dddddddddddddddddddddddddddddddddddddddd ;;
+    repos/o/zzclean/commits/v0.6.0) echo eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee ;;
+    *) echo "unexpected gh api path: $2" >&2; exit 2 ;;
+  esac
+  exit
+fi
+echo "unexpected gh command: $1" >&2
+exit 2
 STUB
 cat > "$work/bin/curl" <<'STUB'
 #!/bin/bash
@@ -66,11 +74,12 @@ export GITLEAKS_LOG="$work/gitleaks.log"
 # brew: nothing installed; every step succeeds except installing "badbuild".
 cat > "$work/bin/brew" <<STUB
 #!/bin/bash
-echo "brew \$*" >> "$work/brew.log"
+# One line per call, arguments joined by a unit separator, so the log keeps argument boundaries.
+{ printf '%s\037' brew "\$@"; echo; } >> "$work/brew.log"
 case "\$1" in
   --repo) echo "$work/scratch-tap" ;;
   trust) exit 1 ;;
-  install) case "\$*" in */badbuild) echo "build failed" >&2; exit 1 ;; esac ;;
+  install) case "\${!#}" in */badbuild) echo "build failed" >&2; exit 1 ;; esac ;;
 esac
 exit 0
 STUB
@@ -129,7 +138,7 @@ pushed_log=$(git --git-dir="$work/origin.git" log --format='%s' main)
 if [[ "$pushed_log" == *"chore(scanfail):"* ]]; then
   fail "scan rejected by Gitleaks was pushed"
 fi
-if grep -Fq 'brew install --build-from-source local/formula-check/scanfail' "$work/brew.log"; then
+if grep -Fqx "$(printf '%s\037' brew install --build-from-source local/formula-check/scanfail)" "$work/brew.log"; then
   fail "scan-rejected formula reached its build check"
 fi
 for n in a b scanfail zzclean; do
